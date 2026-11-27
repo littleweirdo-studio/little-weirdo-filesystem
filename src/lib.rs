@@ -25,6 +25,8 @@ pub enum WeirdoFileSystemError {
     PayloadTooLarge,
     KeyNotFound,
     KeyToLarge,
+    ValueSizeMismatch,
+    StorageError,
 }
 
 // Block structure: 2048 bytes total
@@ -195,6 +197,88 @@ where
                 .storage
                 .write(empty_block_address + OFFSET_ADDRESS_PAYLOAD as u32, block);
             self.empty_block += 1;
+        }
+
+        Ok(())
+    }
+
+    /// Replaces an existing value without allocating additional blocks.
+    ///
+    /// The new value must use the same number of blocks as the existing value.
+    /// Each block is rewritten as a whole so storage backends that erase sectors
+    /// can preserve neighboring blocks during the update.
+    pub fn replace_key_value(
+        &mut self,
+        key: u32,
+        payload: &[u8],
+    ) -> Result<(), WeirdoFileSystemError> {
+        if key > MAX_KEY_ID {
+            return Err(WeirdoFileSystemError::KeyToLarge);
+        }
+
+        let (found, first_block_address) = self.contains_key(key);
+        if !found {
+            return Err(WeirdoFileSystemError::KeyNotFound);
+        }
+
+        let required_blocks = payload.len().div_ceil(self.payload_size as usize);
+        let mut block_addresses = alloc::vec::Vec::new();
+        let mut block_address = first_block_address;
+        loop {
+            block_addresses.push(block_address);
+            let mut next_key_bytes = [0u8; 4];
+            self.storage
+                .read(
+                    block_address + OFFSET_ADDRESS_NEXT as u32,
+                    &mut next_key_bytes,
+                )
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
+            let next_key = u32::from_le_bytes(next_key_bytes);
+            if next_key == 0xFFFF {
+                break;
+            }
+
+            let (found, next_block_address) = self.contains_key(next_key);
+            if !found || block_addresses.len() >= self.empty_block as usize {
+                return Err(WeirdoFileSystemError::KeyNotFound);
+            }
+            block_address = next_block_address;
+        }
+
+        if required_blocks != block_addresses.len() {
+            return Err(WeirdoFileSystemError::ValueSizeMismatch);
+        }
+
+        let mut payload_offset = 0;
+        for (index, block_address) in block_addresses.into_iter().enumerate() {
+            let chunk_end = (payload_offset + self.payload_size as usize).min(payload.len());
+            let chunk = &payload[payload_offset..chunk_end];
+            let mut block = [0u8; BLOCK_SIZE as usize];
+            self.storage
+                .read(block_address, &mut block)
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
+
+            if index == 0 {
+                block[OFFSET_VALUE_SIZE as usize..OFFSET_VALUE_SIZE as usize + 4]
+                    .copy_from_slice(&(payload.len() as u32).to_le_bytes());
+            }
+            block[OFFSET_ADDRESS_SIZE as usize..OFFSET_ADDRESS_SIZE as usize + 2]
+                .copy_from_slice(&(chunk.len() as u16).to_le_bytes());
+            if index + 1 == required_blocks {
+                block[OFFSET_ADDRESS_NEXT as usize..OFFSET_ADDRESS_NEXT as usize + 4]
+                    .copy_from_slice(&0xFFFFu32.to_le_bytes());
+            } else {
+                let next_key = key + ((index as u32 + 1) * 1000);
+                block[OFFSET_ADDRESS_NEXT as usize..OFFSET_ADDRESS_NEXT as usize + 4]
+                    .copy_from_slice(&next_key.to_le_bytes());
+            }
+            let payload_start = OFFSET_ADDRESS_PAYLOAD as usize;
+            block[payload_start..payload_start + chunk.len()].copy_from_slice(chunk);
+            self.storage
+                .write(block_address, &block)
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
+
+            payload_offset = chunk_end;
         }
 
         Ok(())
