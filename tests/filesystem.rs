@@ -76,6 +76,42 @@ mod unit_tests {
     }
 
     #[test]
+    fn test_replace_key_value_updates_existing_value_without_allocating_blocks() {
+        let storage = MemoryStorage::new(0x100000);
+        let mut filesystem: WeirdoFileSystem<MemoryStorage> =
+            WeirdoFileSystem::new(storage, 0, 0x100000);
+        filesystem.format();
+
+        filesystem.write_key_value(100, b"old patch").unwrap();
+        filesystem.write_key_value(101, b"neighbor").unwrap();
+        let free_blocks_before = filesystem.amount_of_free_blocks();
+
+        filesystem.replace_key_value(100, b"updated patch").unwrap();
+
+        let mut value = [0u8; 32];
+        let bytes_read = filesystem.read_key_value(100, &mut value).unwrap() as usize;
+        assert_eq!(&value[..bytes_read], b"updated patch");
+        let bytes_read = filesystem.read_key_value(101, &mut value).unwrap() as usize;
+        assert_eq!(&value[..bytes_read], b"neighbor");
+        assert_eq!(filesystem.amount_of_free_blocks(), free_blocks_before);
+    }
+
+    #[test]
+    fn test_replace_key_value_rejects_a_different_block_count() {
+        let storage = MemoryStorage::new(0x100000);
+        let mut filesystem: WeirdoFileSystem<MemoryStorage> =
+            WeirdoFileSystem::new(storage, 0, 0x100000);
+        filesystem.format();
+
+        filesystem.write_key_value(100, b"small patch").unwrap();
+        let oversized = vec![0u8; 2043];
+        assert!(matches!(
+            filesystem.replace_key_value(100, &oversized),
+            Err(little_weirdo_filesystem::WeirdoFileSystemError::ValueSizeMismatch)
+        ));
+    }
+
+    #[test]
     fn test_fs_chunking_larger_then_32kb() {
         let storage = MemoryStorage::new(0x100000);
         let mut filesystem: WeirdoFileSystem<MemoryStorage> =
