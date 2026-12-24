@@ -4,6 +4,31 @@ mod unit_tests {
     use little_weirdo_filesystem::memory_storage::MemoryStorage;
 
     #[test]
+    fn full_last_chunk_terminates_and_full_storage_rejects_writes() {
+        use little_weirdo_filesystem::{BLOCK_SIZE, PAYLOAD_SIZE, WeirdoFileSystemError};
+
+        let size = usize::from(BLOCK_SIZE) * 2;
+        let mut filesystem = WeirdoFileSystem::new(MemoryStorage::new(size), 0, size as u32);
+        filesystem.format();
+        let payload = vec![42; PAYLOAD_SIZE * 2];
+        filesystem.write_key_value(42, &payload).unwrap();
+        let mut readback = vec![0; payload.len()];
+        assert_eq!(
+            filesystem.read_key_value(42, &mut readback).unwrap() as usize,
+            payload.len()
+        );
+        assert_eq!(readback, payload);
+        assert!(matches!(
+            filesystem.write_key_value(43, b"x"),
+            Err(WeirdoFileSystemError::OutOfSpace)
+        ));
+        assert!(matches!(
+            filesystem.read_key_value(42, &mut [0; 1]),
+            Err(WeirdoFileSystemError::BufferTooSmall)
+        ));
+    }
+
+    #[test]
     fn test_fs_storage_read_write() {
         let storage = MemoryStorage::new(0x100000);
         let mut filesystem: WeirdoFileSystem<MemoryStorage> =

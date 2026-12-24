@@ -27,6 +27,8 @@ pub enum WeirdoFileSystemError {
     KeyToLarge,
     ValueSizeMismatch,
     StorageError,
+    OutOfSpace,
+    BufferTooSmall,
 }
 
 // Block structure: 2048 bytes total
@@ -51,6 +53,7 @@ const OFFSET_VALUE_SIZE: u8 = 0x0B;
 const OFFSET_ADDRESS_PAYLOAD: u8 = 0x0B + 4;
 const MAX_KEY_ID: u32 = 999;
 pub const BLOCK_SIZE: u16 = 2048;
+pub const PAYLOAD_SIZE: usize = BLOCK_SIZE as usize - OFFSET_ADDRESS_PAYLOAD as usize;
 
 impl<T> WeirdoFileSystem<T>
 where
@@ -138,7 +141,6 @@ where
     /// Writes a key-value pair to the filesystem.
     /// Splits the payload into chunks if necessary and chains blocks.
     /// Returns an error if the key is too large.
-    /// TODO: Add out-of-space check.
     pub fn write_key_value(
         &mut self,
         key: u32,
@@ -147,55 +149,65 @@ where
         if key > MAX_KEY_ID {
             return Err(WeirdoFileSystemError::KeyToLarge);
         }
-        // TODO Add a out-of-space check and throw an error if the value doesn't fit.
-        //  if payload.len() + OFFSET_ADDRESS_PAYLOAD as usize >= self.block_size as usize {
-        //      return Err(WeirdoFileSystemError::PayloadTooLarge);
-        //  }
-
         let chunks = payload.chunks(self.payload_size as usize);
+        if chunks.len() > self.amount_of_free_blocks() as usize {
+            return Err(WeirdoFileSystemError::OutOfSpace);
+        }
 
         let mut block_key: u32 = key;
         for (i, block) in chunks.enumerate() {
             let empty_block_address = self.addres_of_empty_block();
             if i == 0 {
-                let _ = self.storage.write(
-                    empty_block_address + OFFSET_VALUE_SIZE as u32,
-                    &(payload.len() as u32).to_le_bytes(),
-                );
+                self.storage
+                    .write(
+                        empty_block_address + OFFSET_VALUE_SIZE as u32,
+                        &(payload.len() as u32).to_le_bytes(),
+                    )
+                    .map_err(|_| WeirdoFileSystemError::StorageError)?;
             }
             // Mark block as occupied
-            let _ = self.storage.write(
-                empty_block_address + OFFSET_BLOCK_STATUS as u32,
-                &[BlockStatus::Occupied as u8],
-            );
+            self.storage
+                .write(
+                    empty_block_address + OFFSET_BLOCK_STATUS as u32,
+                    &[BlockStatus::Occupied as u8],
+                )
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
             // Write key
-            let _ = self.storage.write(
-                empty_block_address + OFFSET_ADDRESS_KEY as u32,
-                &block_key.to_le_bytes(),
-            );
+            self.storage
+                .write(
+                    empty_block_address + OFFSET_ADDRESS_KEY as u32,
+                    &block_key.to_le_bytes(),
+                )
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
             // Write size of this chunk
-            let _ = self.storage.write(
-                empty_block_address + OFFSET_ADDRESS_SIZE as u32,
-                &(block.len() as u16).to_le_bytes(),
-            );
+            self.storage
+                .write(
+                    empty_block_address + OFFSET_ADDRESS_SIZE as u32,
+                    &(block.len() as u16).to_le_bytes(),
+                )
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
             // Write next key or end marker
-            if block.len() < self.payload_size as usize {
-                let _ = self.storage.write(
-                    empty_block_address + OFFSET_ADDRESS_NEXT as u32,
-                    &[0xFF, 0xFF],
-                );
+            if (i + 1) * self.payload_size as usize >= payload.len() {
+                self.storage
+                    .write(
+                        empty_block_address + OFFSET_ADDRESS_NEXT as u32,
+                        &0xFFFFu32.to_le_bytes(),
+                    )
+                    .map_err(|_| WeirdoFileSystemError::StorageError)?;
             } else {
                 block_key += 1000;
-                let _ = self.storage.write(
-                    empty_block_address + OFFSET_ADDRESS_NEXT as u32,
-                    &block_key.to_le_bytes(),
-                );
+                self.storage
+                    .write(
+                        empty_block_address + OFFSET_ADDRESS_NEXT as u32,
+                        &block_key.to_le_bytes(),
+                    )
+                    .map_err(|_| WeirdoFileSystemError::StorageError)?;
             }
 
             // Write payload
-            let _ = self
-                .storage
-                .write(empty_block_address + OFFSET_ADDRESS_PAYLOAD as u32, block);
+            self.storage
+                .write(empty_block_address + OFFSET_ADDRESS_PAYLOAD as u32, block)
+                .map_err(|_| WeirdoFileSystemError::StorageError)?;
             self.empty_block += 1;
         }
 
@@ -305,18 +317,26 @@ where
             block_address = found_block_address;
             loop {
                 // Read size of this chunk
-                let _ = self
-                    .storage
-                    .read(block_address + OFFSET_ADDRESS_SIZE as u32, &mut stored_size);
+                self.storage
+                    .read(block_address + OFFSET_ADDRESS_SIZE as u32, &mut stored_size)
+                    .map_err(|_| WeirdoFileSystemError::StorageError)?;
+                let chunk_size = usize::from(u16::from_le_bytes(stored_size));
+                if chunk_size > self.payload_size as usize
+                    || payload_size as usize + chunk_size > value.len()
+                {
+                    return Err(WeirdoFileSystemError::BufferTooSmall);
+                }
                 // Read payload into value buffer
-                let _ = self.storage.read(
-                    block_address + OFFSET_ADDRESS_PAYLOAD as u32,
-                    &mut value[payload_size as usize..],
-                );
+                self.storage
+                    .read(
+                        block_address + OFFSET_ADDRESS_PAYLOAD as u32,
+                        &mut value[payload_size as usize..payload_size as usize + chunk_size],
+                    )
+                    .map_err(|_| WeirdoFileSystemError::StorageError)?;
                 // Read next key
-                let _ = self
-                    .storage
-                    .read(block_address + OFFSET_ADDRESS_NEXT as u32, &mut next_key);
+                self.storage
+                    .read(block_address + OFFSET_ADDRESS_NEXT as u32, &mut next_key)
+                    .map_err(|_| WeirdoFileSystemError::StorageError)?;
 
                 payload_size += u16::from_le_bytes(stored_size) as u32;
                 let next_key_retreived = u32::from_le_bytes(next_key);
