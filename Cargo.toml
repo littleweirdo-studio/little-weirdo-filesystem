@@ -2,15 +2,20 @@
 name = "little_weirdo_filesystem"
 version = "0.3.0"
 edition = "2024"
+rust-version = "1.85"
 authors = ["Daniël <daniel@hi-squeaky-things.nl>"]
 description = "A Rust #no-std simple filesystem for embedded devices."
 license = "MIT"
-repository = "https://github.com/hi-squeaky-things/little-weirdo"
-keywords = ["no-std", "filesystem", "embbeded-storage"]
+repository = "https://github.com/hi-squeaky-things/little-weirdo-filesystem"
+documentation = "https://docs.rs/little_weirdo_filesystem"
+homepage = "https://www.hi-squeaky-things.nl"
+readme = "README.md"
+keywords = ["no-std", "filesystem", "embedded-storage"]
 categories = ["embedded"]
+include = ["src/**/*", "tests/**/*", "Cargo.toml", "README.md", "LICENSE.md"]
 
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["esp32s3"]
 
 [lib]
@@ -18,3 +23,15 @@ name = "little_weirdo_filesystem"
 
 [dependencies]
 embedded-storage = "0.3.1"
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1        # LLVM can perform better optimizations using a single thread
+debug = 2
+debug-assertions = false
+incremental = false
+lto = 'fat'
+opt-level = 's'
+overflow-checks = false

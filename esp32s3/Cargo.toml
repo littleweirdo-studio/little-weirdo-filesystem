@@ -22,15 +22,3 @@ esp-println = { version = "0.16.1", features = ["esp32s3", "log-04"] }
 esp-storage ={ version="0.8.1", features = ["esp32s3"]}
 embedded-storage = { version= "0.3.1", features = []}
 little_weirdo_filesystem = { path = ".." }
-
-[profile.dev]
-opt-level = "s"
-
-[profile.release]
-codegen-units = 1        # LLVM can perform better optimizations using a single thread
-debug = 2
-debug-assertions = false
-incremental = false
-lto = 'fat'
-opt-level = 's'
-overflow-checks = false
