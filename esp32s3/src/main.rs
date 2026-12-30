@@ -29,14 +29,10 @@ async fn main(spawner: Spawner) {
 
     esp_alloc::psram_allocator!(peripherals.PSRAM, psram);
 
-    let mut storage;
-    unsafe {
-        let peripherals: esp_hal::peripherals::Peripherals =
-            esp_hal::peripherals::Peripherals::steal();
-        storage = FlashStorage::new(peripherals.FLASH);
-    }
+    let storage = FlashStorage::new(peripherals.FLASH);
     println!("Flash size = {} MB", storage.capacity() / 1_000_000);
 
-    let mut filesystem: little_weirdo_filesystem::WeirdoFileSystem<FlashStorage> =
-        little_weirdo_filesystem::WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
+    let _filesystem: little_weirdo_filesystem::WeirdoFileSystem<FlashStorage> =
+        little_weirdo_filesystem::WeirdoFileSystem::new(storage, 0x00220000, 0x100000)
+            .expect("failed to initialize filesystem");
 }

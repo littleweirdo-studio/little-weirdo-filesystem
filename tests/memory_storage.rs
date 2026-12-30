@@ -3,15 +3,13 @@ mod unit_tests {
     extern crate alloc;
     use alloc::vec::Vec;
 
-    use embedded_storage::ReadStorage;
-    use embedded_storage::Storage;
-    use little_weirdo_filesystem::memory_storage::MemoryStorage;
+    use embedded_storage::{ReadStorage, Storage};
+    use little_weirdo_filesystem::memory_storage::{MemoryError, MemoryStorage};
 
     #[test]
     fn test_memory_storage_read_write() {
         let mut storage = MemoryStorage::new(0x100000);
 
-        // Write some data to the storage
         let write_data = b"Hello, world!";
 
         match storage.write(0, write_data) {
@@ -19,7 +17,6 @@ mod unit_tests {
             Err(e) => panic!("Write operation failed {:?}", e),
         }
 
-        // Read the data back from the storage
         let mut read_buffer: Vec<u8> = alloc::vec![0; write_data.len()];
         match storage.read(0, &mut read_buffer) {
             Ok(_) => {
@@ -32,13 +29,22 @@ mod unit_tests {
     #[test]
     fn test_memory_storage_capacity() {
         let storage = MemoryStorage::new(0x100000);
-        assert_eq!(storage.capacity(), 0x100000); // Ensure the data vector has the correct size
+        assert_eq!(storage.capacity(), 0x100000);
+    }
+
+    #[test]
+    fn test_memory_storage_rejects_out_of_bounds_access() {
+        let mut storage = MemoryStorage::new(4);
+        assert!(matches!(storage.write(u32::MAX, b"x"), Err(MemoryError)));
+        assert!(matches!(storage.read(3, &mut [0u8; 2]), Err(MemoryError)));
+        assert!(matches!(storage.load(b"too many bytes"), Err(MemoryError)));
     }
 
     #[test]
     fn test_load_mock_data() {
         let mut storage = MemoryStorage::new(0x100000);
         let mock_data = include_bytes!("./mock-data/filesystem_mock0.bin");
-        storage.load(mock_data);
+        storage.load(mock_data).unwrap();
+        assert_eq!(storage.dump(), mock_data.as_slice());
     }
 }
