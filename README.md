@@ -58,7 +58,6 @@ Performance depends on the underlying storage. Reads and writes touch multiple b
 ## Hardware
 
 - [Little Squeaky Machine Hardware](https://github.com/littleweirdo-studio/little-squeaky-machine-hardware) holds the reference hardware.
-- [Hi Squeaky Things](https://www.littlweirdo.nl) is the project page.
 
 <img src="https://www.hi-squeaky-things.nl/web/image/1400-5c54f567/Jouw%20alineatekst%20%281%29.webp" width="300">
 
